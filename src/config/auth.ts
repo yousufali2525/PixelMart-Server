@@ -1,4 +1,4 @@
-import { betterAuth } from "better-auth";
+﻿import { betterAuth } from "better-auth";
 import { mongodbAdapter } from "better-auth/adapters/mongodb";
 import { bearer, jwt } from "better-auth/plugins";
 import { getClient, getDB } from "./db";
@@ -12,25 +12,39 @@ export const getAuth = (): AuthInstance => {
 
   const secret = process.env.BETTER_AUTH_SECRET;
   const baseURL = process.env.BETTER_AUTH_URL;
+  const googleClientId = process.env.GOOGLE_CLIENT_ID;
+  const googleClientSecret = process.env.GOOGLE_CLIENT_SECRET;
   if (!secret) throw new Error("BETTER_AUTH_SECRET is not set");
   if (!baseURL) throw new Error("BETTER_AUTH_URL is not set");
+  if (!googleClientId) throw new Error("GOOGLE_CLIENT_ID is not set");
+  if (!googleClientSecret) throw new Error("GOOGLE_CLIENT_SECRET is not set");
 
   const instance = betterAuth({
     secret,
     baseURL,
     database: mongodbAdapter(getDB(), { client: getClient() }),
+    emailAndPassword: {
+      enabled: true,
+    },
+    socialProviders: {
+      google: {
+        clientId: googleClientId,
+        clientSecret: googleClientSecret,
+      },
+    },
     user: {
       modelName: "users",
       additionalFields: {
         role: {
           type: ["admin", "seller", "buyer"],
           required: false,
+          defaultValue: "buyer",
           input: false,
         },
-        isBlocked: {
-          type: "boolean",
+        status: {
+          type: "string",
           required: false,
-          defaultValue: false,
+          defaultValue: "active",
           input: false,
         },
       },

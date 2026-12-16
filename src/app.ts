@@ -1,6 +1,8 @@
 import cookieParser from "cookie-parser";
 import cors from "cors";
 import express, { Application } from "express";
+import { toNodeHandler } from "better-auth/node";
+import { getAuth } from "./config/auth";
 import { errorHandler } from "./middlewares/errorHandler";
 import { notFoundHandler } from "./middlewares/notFound";
 import healthRoutes from "./modules/health/route";
@@ -19,6 +21,7 @@ export const createApp = (): Application => {
       credentials: true,
     })
   );
+  app.all("/api/auth/*splat", toNodeHandler(getAuth()));
   app.use(express.json());
   app.use(cookieParser());
 
