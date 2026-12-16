@@ -5,7 +5,9 @@ import { toNodeHandler } from "better-auth/node";
 import { getAuth } from "./config/auth";
 import { errorHandler } from "./middlewares/errorHandler";
 import { notFoundHandler } from "./middlewares/notFound";
+import categoryRoutes from "./modules/categories/route";
 import healthRoutes from "./modules/health/route";
+import productRoutes from "./modules/products/route";
 import userRoutes from "./modules/users/route";
 
 export const createApp = (): Application => {
@@ -28,6 +30,8 @@ export const createApp = (): Application => {
 
   app.use("/api/health", healthRoutes);
   app.use("/api/users", userRoutes);
+  app.use("/api/categories", categoryRoutes);
+  app.use("/api/products", productRoutes);
 
   app.use(notFoundHandler);
   app.use(errorHandler);
