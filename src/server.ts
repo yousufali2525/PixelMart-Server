@@ -2,17 +2,23 @@ import "dotenv/config";
 import { createApp } from "./app";
 import { connectDB } from "./config/db";
 import { createIndexes } from "./config/createIndexes";
-
-const PORT = Number(process.env.PORT) || 5000;
+import { validateEnv } from "./config/env";
 
 const start = async (): Promise<void> => {
+  validateEnv();
+
+  const port = Number(process.env.PORT);
+  if (!Number.isFinite(port) || port <= 0) {
+    throw new Error("PORT must be a valid number");
+  }
+
   const db = await connectDB();
   await createIndexes(db);
 
   const app = createApp();
 
-  app.listen(PORT, () => {
-    console.log(`Server running on port ${PORT}`);
+  app.listen(port, () => {
+    console.log(`Server running on port ${port}`);
   });
 };
 
