@@ -6,6 +6,7 @@ import { getAuth } from "./config/auth";
 import { errorHandler } from "./middlewares/errorHandler";
 import { notFoundHandler } from "./middlewares/notFound";
 import healthRoutes from "./modules/health/route";
+import userRoutes from "./modules/users/route";
 
 export const createApp = (): Application => {
   const clientUrl = process.env.CLIENT_URL;
@@ -26,6 +27,7 @@ export const createApp = (): Application => {
   app.use(cookieParser());
 
   app.use("/api/health", healthRoutes);
+  app.use("/api/users", userRoutes);
 
   app.use(notFoundHandler);
   app.use(errorHandler);
