@@ -4,14 +4,16 @@ import { getDB } from "../../config/db";
 export type ApplicationStatus = "pending" | "approved" | "rejected";
 
 const STATUSES: ApplicationStatus[] = ["pending", "approved", "rejected"];
+const PAID_MATCH = { "payment.status": "paid" };
 
 const createServiceError = (message: string, statusCode: number) =>
   Object.assign(new Error(message), { statusCode });
 
 const applicationsCollection = () =>
   getDB().collection<Document>("sellerApplications");
-
 const usersCollection = () => getDB().collection<Document>("users");
+const ordersCollection = () => getDB().collection<Document>("orders");
+const productsCollection = () => getDB().collection<Document>("products");
 
 const isId = (value: string): boolean => /^[a-f0-9]{24}$/i.test(value);
 
@@ -20,6 +22,8 @@ const text = (value: unknown): string =>
 
 const escapeRegex = (value: string): string =>
   value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+const round2 = (value: number): number => Math.round(value * 100) / 100;
 
 const isHttpUrl = (value: string): boolean => {
   try {
@@ -273,4 +277,161 @@ export const rejectApplicationService = async (
   );
 
   return getApplicationService(id);
+};
+
+export const getPublicSellerProfileService = async (sellerId: string) => {
+  const seller = await findUserById(sellerId);
+  if (!seller || seller.role !== "seller") {
+    throw createServiceError("Seller not found", 404);
+  }
+
+  const products = await productsCollection()
+    .find(
+      { sellerId, status: "approved" },
+      { projection: { storageKey: 0, originalFileName: 0 } }
+    )
+    .sort({ createdAt: -1 })
+    .toArray();
+
+  const [stats] = await productsCollection()
+    .aggregate([
+      { $match: { sellerId, status: "approved" } },
+      {
+        $group: {
+          _id: "$sellerId",
+          totalSales: { $sum: "$totalSales" },
+          averageRating: {
+            $avg: { $cond: [{ $gt: ["$reviewCount", 0] }, "$rating", null] },
+          },
+        },
+      },
+    ])
+    .toArray();
+
+  return {
+    seller: {
+      id: String(seller._id),
+      name: String(seller.name ?? ""),
+      image: String(seller.image ?? seller.photo ?? seller.photoURL ?? ""),
+      bio: String(seller.bio ?? ""),
+      storeName: String(seller.storeName ?? ""),
+      joinedAt: seller.createdAt ?? null,
+    },
+    stats: {
+      productCount: products.length,
+      totalSales: Number(stats?.totalSales ?? 0),
+      averageRating: stats?.averageRating ? round2(Number(stats.averageRating)) : 0,
+    },
+    products: products.map((product) => {
+      const copy: Record<string, unknown> = { ...product, id: String(product._id) };
+      delete copy._id;
+      if (copy.categoryId) copy.categoryId = String(copy.categoryId);
+      return copy;
+    }),
+  };
+};
+
+export const listSellerSalesService = async (
+  sellerId: string,
+  query: Record<string, unknown>
+) => {
+  const page = Math.max(1, Math.floor(toNumber(query.page) ?? 1));
+  const limit = Math.min(50, Math.max(1, Math.floor(toNumber(query.limit) ?? 10)));
+
+  const [result] = await ordersCollection()
+    .aggregate([
+      { $match: PAID_MATCH },
+      { $unwind: "$items" },
+      { $match: { "items.sellerId": sellerId } },
+      { $sort: { createdAt: -1 } },
+      {
+        $facet: {
+          items: [
+            { $skip: (page - 1) * limit },
+            { $limit: limit },
+            {
+              $project: {
+                _id: 0,
+                orderId: 1,
+                purchasedAt: "$createdAt",
+                productId: { $toString: "$items.productId" },
+                productName: "$items.name",
+                quantity: "$items.quantity",
+                grossSale: "$items.finalPrice",
+                commission: "$items.commission",
+                netEarning: "$items.sellerEarning",
+              },
+            },
+          ],
+          total: [{ $count: "count" }],
+        },
+      },
+    ])
+    .toArray();
+
+  const total: number = result?.total?.[0]?.count ?? 0;
+
+  return {
+    sales: result?.items ?? [],
+    pagination: { total, page, limit, totalPages: Math.max(1, Math.ceil(total / limit)) },
+  };
+};
+
+export const getSellerEarningsService = async (sellerId: string) => {
+  const orders = ordersCollection();
+
+  const [totals] = await orders
+    .aggregate([
+      { $match: PAID_MATCH },
+      { $unwind: "$items" },
+      { $match: { "items.sellerId": sellerId } },
+      {
+        $group: {
+          _id: null,
+          grossSales: { $sum: "$items.finalPrice" },
+          commission: { $sum: "$items.commission" },
+          netEarnings: { $sum: "$items.sellerEarning" },
+          itemsSold: { $sum: "$items.quantity" },
+        },
+      },
+    ])
+    .toArray();
+
+  const history = await orders
+    .aggregate([
+      { $match: PAID_MATCH },
+      { $unwind: "$items" },
+      { $match: { "items.sellerId": sellerId } },
+      {
+        $group: {
+          _id: { year: { $year: "$createdAt" }, month: { $month: "$createdAt" } },
+          grossSales: { $sum: "$items.finalPrice" },
+          commission: { $sum: "$items.commission" },
+          netEarnings: { $sum: "$items.sellerEarning" },
+          itemsSold: { $sum: "$items.quantity" },
+        },
+      },
+      { $sort: { "_id.year": -1, "_id.month": -1 } },
+      {
+        $project: {
+          _id: 0,
+          year: "$_id.year",
+          month: "$_id.month",
+          grossSales: 1,
+          commission: 1,
+          netEarnings: 1,
+          itemsSold: 1,
+        },
+      },
+    ])
+    .toArray();
+
+  return {
+    grossSales: round2(Number(totals?.grossSales ?? 0)),
+    commission: round2(Number(totals?.commission ?? 0)),
+    netEarnings: round2(Number(totals?.netEarnings ?? 0)),
+    itemsSold: Number(totals?.itemsSold ?? 0),
+    commissionRate: 0.1,
+    history,
+  };
 };

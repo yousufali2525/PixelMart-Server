@@ -3,7 +3,10 @@ import {
   approveApplicationService,
   getApplicationService,
   getMyApplicationService,
+  getPublicSellerProfileService,
+  getSellerEarningsService,
   listApplicationsService,
+  listSellerSalesService,
   rejectApplicationService,
   submitApplicationService,
 } from "./service";
@@ -59,4 +62,22 @@ export const rejectApplication = handle(async (req, res) => {
     body(req).reason
   );
   res.json({ success: true, message: "Application rejected", data });
+});
+
+export const getPublicSellerProfile = handle(async (req, res) => {
+  const data = await getPublicSellerProfileService(String(req.params.id));
+  res.json({ success: true, data });
+});
+
+export const listSellerSales = handle(async (req, res) => {
+  const data = await listSellerSalesService(
+    req.user!.id,
+    req.query as Record<string, unknown>
+  );
+  res.json({ success: true, data });
+});
+
+export const getSellerEarnings = handle(async (req, res) => {
+  const data = await getSellerEarningsService(req.user!.id);
+  res.json({ success: true, data });
 });
