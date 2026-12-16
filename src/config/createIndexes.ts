@@ -3,16 +3,32 @@ import { Db } from "mongodb";
 export const createIndexes = async (db: Db): Promise<void> => {
   await Promise.all([
     db.collection("users").createIndex({ email: 1 }, { unique: true }),
+    db.collection("users").createIndex({ role: 1, createdAt: -1 }),
+
     db.collection("sellerApplications").createIndex({ userId: 1 }, { unique: true }),
-    db.collection("sellerApplications").createIndex({ status: 1 }),
-    db.collection("products").createIndex({ sellerId: 1 }),
-    db.collection("products").createIndex({ categoryId: 1 }),
-    db.collection("products").createIndex({ status: 1 }),
-    db.collection("orders").createIndex({ buyerId: 1 }),
-    db.collection("orders").createIndex({ "items.sellerId": 1 }),
-    db.collection("orders").createIndex({ status: 1 }),
+    db.collection("sellerApplications").createIndex({ status: 1, createdAt: -1 }),
+
+    db.collection("products").createIndex({ status: 1, createdAt: -1 }),
+    db.collection("products").createIndex({ status: 1, totalSales: -1 }),
+    db.collection("products").createIndex({ status: 1, rating: -1 }),
+    db.collection("products").createIndex({ sellerId: 1, status: 1, createdAt: -1 }),
+    db.collection("products").createIndex({ categoryId: 1, status: 1 }),
+    db.collection("products").createIndex({ tags: 1 }),
+
+    db.collection("orders").createIndex({ buyerId: 1, createdAt: -1 }),
+    db.collection("orders").createIndex({ "payment.status": 1, createdAt: -1 }),
+    db.collection("orders").createIndex({ "items.sellerId": 1, "payment.status": 1 }),
+    db.collection("orders").createIndex({ "items.productId": 1, buyerId: 1 }),
+    db.collection("orders").createIndex({ orderId: 1 }),
+    db.collection("orders").createIndex({ buyerEmail: 1 }),
+    db.collection("orders").createIndex({ "payment.transactionId": 1 }),
+    db.collection("orders").createIndex({ orderStatus: 1, createdAt: -1 }),
+
     db.collection("reviews").createIndex({ productId: 1, buyerId: 1 }, { unique: true }),
-    db.collection("reviews").createIndex({ productId: 1 }),
+    db.collection("reviews").createIndex({ productId: 1, status: 1, createdAt: -1 }),
+    db.collection("reviews").createIndex({ buyerId: 1, createdAt: -1 }),
+    db.collection("reviews").createIndex({ status: 1, createdAt: -1 }),
+
     db.collection("categories").createIndex({ slug: 1 }, { unique: true }),
   ]);
 };

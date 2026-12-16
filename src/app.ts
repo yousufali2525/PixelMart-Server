@@ -5,9 +5,15 @@ import { toNodeHandler } from "better-auth/node";
 import { getAuth } from "./config/auth";
 import { errorHandler } from "./middlewares/errorHandler";
 import { notFoundHandler } from "./middlewares/notFound";
+import aiRoutes from "./modules/ai/route";
 import categoryRoutes from "./modules/categories/route";
+import dashboardRoutes from "./modules/dashboard/route";
 import healthRoutes from "./modules/health/route";
+import { stripeWebhook } from "./modules/orders/controller";
+import orderRoutes from "./modules/orders/route";
 import productRoutes from "./modules/products/route";
+import reviewRoutes from "./modules/reviews/route";
+import sellerRoutes from "./modules/sellers/route";
 import userRoutes from "./modules/users/route";
 
 export const createApp = (): Application => {
@@ -25,6 +31,11 @@ export const createApp = (): Application => {
     })
   );
   app.all("/api/auth/*splat", toNodeHandler(getAuth()));
+  app.post(
+    "/api/orders/webhook",
+    express.raw({ type: "application/json" }),
+    stripeWebhook
+  );
   app.use(express.json());
   app.use(cookieParser());
 
@@ -32,6 +43,11 @@ export const createApp = (): Application => {
   app.use("/api/users", userRoutes);
   app.use("/api/categories", categoryRoutes);
   app.use("/api/products", productRoutes);
+  app.use("/api/sellers", sellerRoutes);
+  app.use("/api/orders", orderRoutes);
+  app.use("/api/reviews", reviewRoutes);
+  app.use("/api/dashboard", dashboardRoutes);
+  app.use("/api/ai", aiRoutes);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

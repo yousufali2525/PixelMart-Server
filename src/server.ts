@@ -17,7 +17,11 @@ const start = async (): Promise<void> => {
   }
 
   const db = await connectDB();
+  console.log("MongoDB connected");
+
   await createIndexes(db);
+  console.log("Indexes ready");
+
   await seedAdmin(db);
 
   const app = createApp();
