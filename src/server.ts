@@ -3,6 +3,7 @@ import { createApp } from "./app";
 import { connectDB } from "./config/db";
 import { createIndexes } from "./config/createIndexes";
 import { validateEnv } from "./config/env";
+import { seedAdmin } from "./config/seedAdmin";
 
 const start = async (): Promise<void> => {
   validateEnv();
@@ -14,6 +15,7 @@ const start = async (): Promise<void> => {
 
   const db = await connectDB();
   await createIndexes(db);
+  await seedAdmin(db);
 
   const app = createApp();
 
