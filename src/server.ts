@@ -1,9 +1,12 @@
 import "dotenv/config";
+import dns from "node:dns";
 import { createApp } from "./app";
 import { connectDB } from "./config/db";
 import { createIndexes } from "./config/createIndexes";
 import { validateEnv } from "./config/env";
 import { seedAdmin } from "./config/seedAdmin";
+
+dns.setServers(["8.8.8.8", "1.1.1.1"]);
 
 const start = async (): Promise<void> => {
   validateEnv();
