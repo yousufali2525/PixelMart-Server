@@ -496,7 +496,8 @@ export const getDownloadService = async (buyerId: string, productId: string) => 
   }
 
   const extension = path.extname(filePath);
-  const baseName = String(product.originalFileName || product.name || "download");
+  const rawName = String(product.originalFileName || product.name || "download");
+  const baseName = path.basename(rawName).replace(/[^\w.\-() ]+/g, "_").trim() || "download";
   const fileName = path.extname(baseName) ? baseName : `${baseName}${extension}`;
 
   return { filePath, fileName };
