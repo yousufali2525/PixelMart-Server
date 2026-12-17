@@ -65,6 +65,9 @@ export const createCategoryService = async (input: {
 
   const collection = categoriesCollection();
   const slug = generateSlug(input.name);
+  if (!slug) {
+    throw createServiceError("Category name is invalid", 400);
+  }
 
   const existing = await collection.findOne({ slug } as Filter<CategoryDocument>);
   if (existing) {
@@ -115,10 +118,14 @@ export const updateCategoryService = async (
     if (!trimmedName) {
       throw createServiceError("Category name cannot be empty", 400);
     }
+    const nextSlug = generateSlug(trimmedName);
+    if (!nextSlug) {
+      throw createServiceError("Category name is invalid", 400);
+    }
     updateFields.name = trimmedName;
-    updateFields.slug = generateSlug(trimmedName);
+    updateFields.slug = nextSlug;
     const slugConflict = await collection.findOne({
-      slug: updateFields.slug,
+      slug: nextSlug,
       _id: { $ne: categoryId },
     } as Filter<CategoryDocument>);
     if (slugConflict) {
