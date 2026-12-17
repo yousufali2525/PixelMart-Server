@@ -32,6 +32,7 @@ const start = async (): Promise<void> => {
 };
 
 start().catch((err) => {
-  console.error("Failed to start server:", err);
+  const message = err instanceof Error ? err.message : "Unknown startup error";
+  console.error("Failed to start server:", message);
   process.exit(1);
 });
