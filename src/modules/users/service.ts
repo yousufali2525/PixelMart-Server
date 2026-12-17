@@ -221,6 +221,10 @@ export const changeUserRoleService = async (
     throw createServiceError("Target user not found", 404);
   }
 
+  if (String(targetUser._id) === adminUserId && role !== "admin") {
+    throw createServiceError("You cannot change your own admin role", 400);
+  }
+
   await ensureNotLastActiveAdmin(
     targetUser,
     role,
@@ -257,6 +261,10 @@ export const setUsersStatusService = async (
 
   if (!targetUser) {
     throw createServiceError("Target user not found", 404);
+  }
+
+  if (String(targetUser._id) === adminUserId && status === "blocked") {
+    throw createServiceError("You cannot block your own account", 400);
   }
 
   await ensureNotLastActiveAdmin(
