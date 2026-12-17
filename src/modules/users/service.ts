@@ -23,6 +23,9 @@ const createServiceError = (message: string, statusCode: number) => {
   return Object.assign(new Error(message), { statusCode });
 };
 
+const escapeRegex = (value: string): string =>
+  value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 export interface UpdateProfileInput {
   name?: string;
   photo?: string;
@@ -126,16 +129,16 @@ export const listUsersService = async (query: ListUsersQuery) => {
 
   const filter: Filter<UserDocument> = {};
 
-  if (query.role) {
+  if (query.role && ["admin", "seller", "buyer"].includes(query.role)) {
     filter.role = query.role;
   }
 
-  if (query.status) {
+  if (query.status && ["active", "blocked"].includes(query.status)) {
     filter.status = query.status;
   }
 
-  if (query.search) {
-    const regex = new RegExp(query.search, "i");
+  if (query.search?.trim()) {
+    const regex = new RegExp(escapeRegex(query.search.trim()), "i");
 
     filter.$or = [
       { name: regex },
