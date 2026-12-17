@@ -1,9 +1,12 @@
 import fs from "node:fs";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
-import Stripe from "stripe";
 import { Document, Filter, ObjectId } from "mongodb";
 import { getDB } from "../../config/db";
+
+type StripeLike = any;
+
+const StripeSDK: any = require("stripe");
 
 const COMMISSION_RATE = 0.1;
 const CURRENCY = "usd";
@@ -11,11 +14,11 @@ const MAX_CART_ITEMS = 10;
 const ORDER_STATUSES = ["pending", "completed", "failed", "cancelled"];
 const PAYMENT_STATUSES = ["pending", "paid", "failed", "cancelled"];
 
-let stripeClient: Stripe | undefined;
+let stripeClient: StripeLike;
 
-const getStripe = (): Stripe => {
+const getStripe = (): StripeLike => {
   if (!stripeClient) {
-    stripeClient = new Stripe(process.env.STRIPE_SECRET_KEY as string);
+    stripeClient = new StripeSDK(process.env.STRIPE_SECRET_KEY as string);
   }
   return stripeClient;
 };
@@ -249,7 +252,7 @@ export const checkoutService = async (buyerId: string, productIds: unknown) => {
   }
 };
 
-const markOrderPaid = async (session: Stripe.Checkout.Session): Promise<Document> => {
+const markOrderPaid = async (session: any): Promise<Document> => {
   const orderId = text(session.metadata?.orderId);
   const order = await loadOrder(orderId);
 
@@ -293,7 +296,7 @@ const markOrderPaid = async (session: Stripe.Checkout.Session): Promise<Document
   return loadOrder(orderId);
 };
 
-const markOrderFailed = async (session: Stripe.Checkout.Session): Promise<void> => {
+const markOrderFailed = async (session: any): Promise<void> => {
   const orderId = text(session.metadata?.orderId);
   if (!isId(orderId)) return;
 
@@ -315,7 +318,7 @@ export const verifyPaymentService = async (buyerId: string, sessionId: unknown) 
     throw createServiceError("Invalid payment session", 400);
   }
 
-  let session: Stripe.Checkout.Session;
+  let session: any;
   try {
     session = await getStripe().checkout.sessions.retrieve(id);
   } catch {
@@ -371,7 +374,7 @@ export const handleStripeWebhookService = async (
     throw createServiceError("Missing Stripe signature", 400);
   }
 
-  let event: Stripe.Event;
+  let event: any;
   try {
     event = getStripe().webhooks.constructEvent(
       rawBody,
@@ -382,7 +385,7 @@ export const handleStripeWebhookService = async (
     throw createServiceError("Invalid webhook signature", 400);
   }
 
-  const session = event.data.object as Stripe.Checkout.Session;
+  const session = event.data.object as any;
 
   if (
     event.type === "checkout.session.completed" ||
