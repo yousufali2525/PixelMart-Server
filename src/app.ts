@@ -24,6 +24,8 @@ export const createApp = (): Application => {
 
   const app = express();
 
+  app.set("trust proxy", 1);
+
   app.use(
     cors({
       origin: clientUrl,
