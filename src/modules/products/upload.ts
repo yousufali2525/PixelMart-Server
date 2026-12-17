@@ -38,38 +38,52 @@ const storage = multer.diskStorage({
   },
 });
 
-const upload = multer({
-  storage,
-  limits: { fileSize: Number(process.env.MAX_FILE_SIZE), files: 1 },
-  fileFilter: (_req, file, cb) => {
-    const ext = path.extname(file.originalname).toLowerCase();
-    if (!ALLOWED_EXTENSIONS.includes(ext)) {
-      cb(
-        Object.assign(new Error(`File type ${ext || "unknown"} is not allowed`), {
-          statusCode: 400,
-        })
-      );
-      return;
-    }
-    cb(null, true);
-  },
-});
+const maxFileSize = (): number => {
+  const value = Number(process.env.MAX_FILE_SIZE);
+  if (!Number.isFinite(value) || value <= 0) {
+    throw Object.assign(new Error("MAX_FILE_SIZE must be a positive number"), {
+      statusCode: 500,
+    });
+  }
+  return value;
+};
+
+const getUpload = () =>
+  multer({
+    storage,
+    limits: { fileSize: maxFileSize(), files: 1 },
+    fileFilter: (_req, file, cb) => {
+      const ext = path.extname(file.originalname).toLowerCase();
+      if (!ALLOWED_EXTENSIONS.includes(ext)) {
+        cb(
+          Object.assign(new Error(`File type ${ext || "unknown"} is not allowed`), {
+            statusCode: 400,
+          })
+        );
+        return;
+      }
+      cb(null, true);
+    },
+  });
 
 export const uploadProductFile = (
   req: Request,
   res: Response,
   next: NextFunction
 ): void => {
-  upload.single("file")(req, res, (err: unknown) => {
+  getUpload().single("file")(req, res, (err: unknown) => {
     if (!err) {
       next();
       return;
     }
     if (err instanceof MulterError) {
-      const maxMb = Math.round(Number(process.env.MAX_FILE_SIZE) / 1024 / 1024);
+      const configuredMax = Number(process.env.MAX_FILE_SIZE);
+      const maxMb = Number.isFinite(configuredMax) && configuredMax > 0
+        ? Math.round(configuredMax / 1024 / 1024)
+        : null;
       const message =
         err.code === "LIMIT_FILE_SIZE"
-          ? `File is too large (max ${maxMb} MB)`
+          ? `File is too large${maxMb ? ` (max ${maxMb} MB)` : ""}`
           : err.message;
       next(Object.assign(new Error(message), { statusCode: 400 }));
       return;
