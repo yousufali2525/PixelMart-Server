@@ -111,9 +111,12 @@ export const updateCategoryService = async (
   };
 
   if (input.name !== undefined) {
-    updateFields.name = input.name.trim();
-    updateFields.slug = generateSlug(input.name);
-    // Check slug uniqueness
+    const trimmedName = input.name.trim();
+    if (!trimmedName) {
+      throw createServiceError("Category name cannot be empty", 400);
+    }
+    updateFields.name = trimmedName;
+    updateFields.slug = generateSlug(trimmedName);
     const slugConflict = await collection.findOne({
       slug: updateFields.slug,
       _id: { $ne: categoryId },
@@ -153,7 +156,6 @@ export const deleteCategoryService = async (id: string) => {
     throw createServiceError("Category not found", 404);
   }
 
-  // Check if products are associated with this category
   const productsCollection = getDB().collection("products");
   const productCount = await productsCollection.countDocuments({
     $or: [{ categoryId: id }, { categoryId: categoryId }],

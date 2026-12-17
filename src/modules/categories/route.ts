@@ -10,11 +10,9 @@ import {
 
 const router = Router();
 
-// Public routes
 router.get("/", listCategories);
 router.get("/:id", getCategory);
 
-// Admin routes
 router.post("/", verifyAdmin, createCategory);
 router.patch("/:id", verifyAdmin, updateCategory);
 router.put("/:id", verifyAdmin, updateCategory);

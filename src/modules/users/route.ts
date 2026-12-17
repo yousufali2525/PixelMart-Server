@@ -12,12 +12,10 @@ import {
 
 const router = Router();
 
-// Profile routes (authenticated users)
 router.get("/me", verifyToken, getCurrentUser);
 router.patch("/me", verifyToken, updateProfile);
 router.put("/me", verifyToken, updateProfile);
 
-// Admin user management routes
 router.get("/", verifyAdmin, listUsers);
 router.get("/:id", verifyAdmin, getUserDetails);
 router.patch("/:id/role", verifyAdmin, changeRole);

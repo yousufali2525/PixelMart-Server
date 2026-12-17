@@ -25,8 +25,7 @@ export const updateProfile = async (req: Request, res: Response): Promise<void> 
     return;
   }
 
-  // Ensure role and status cannot be updated by user profile update
-  const { role, status, _id, id, email, ...allowed } = req.body || {};
+  const { role, status, _id, id, email, password, ...allowed } = req.body || {};
 
   const updated = await updateProfileService(userId, allowed);
   res.status(200).json({ success: true, data: updated, message: "Profile updated successfully" });
