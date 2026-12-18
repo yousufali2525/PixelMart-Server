@@ -12,6 +12,13 @@ interface UserDocument extends Document {
   bio?: string;
   role?: string;
   status?: string;
+  isBlocked?: boolean;
+  blocked?: boolean;
+  isActive?: boolean;
+  active?: boolean;
+  storeName?: string;
+  contactEmail?: string;
+  website?: string;
   createdAt?: Date;
   updatedAt?: Date;
 }
@@ -27,11 +34,13 @@ const escapeRegex = (value: string): string =>
   value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 export interface UpdateProfileInput {
-  name?: string;
-  photo?: string;
-  image?: string;
-  phone?: string;
-  bio?: string;
+  name?: unknown;
+  image?: unknown;
+  phone?: unknown;
+  bio?: unknown;
+  storeName?: unknown;
+  contactEmail?: unknown;
+  website?: unknown;
 }
 
 export interface ListUsersQuery {
@@ -81,6 +90,36 @@ export const getCurrentUserService = async (userId: string) => {
   return sanitizeUser(user);
 };
 
+const trimmed = (value: unknown): string =>
+  typeof value === "string" ? value.trim() : "";
+
+const isHttpsUrl = (value: string): boolean => {
+  try {
+    return new URL(value).protocol === "https:";
+  } catch {
+    return false;
+  }
+};
+
+const isHttpUrl = (value: string): boolean => {
+  try {
+    const url = new URL(value);
+    return url.protocol === "http:" || url.protocol === "https:";
+  } catch {
+    return false;
+  }
+};
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const PHONE_PATTERN = /^\+?[\d\s()-]{6,20}$/;
+
+const isBlockedUser = (user: UserDocument): boolean =>
+  user.status === "blocked" ||
+  user.isBlocked === true ||
+  user.blocked === true ||
+  user.isActive === false ||
+  user.active === false;
+
 export const updateProfileService = async (
   userId: string,
   input: UpdateProfileInput
@@ -91,24 +130,89 @@ export const updateProfileService = async (
     throw createServiceError("User not found", 404);
   }
 
+  if (isBlockedUser(user)) {
+    throw createServiceError("Account is blocked", 403);
+  }
+
+  const role = user.role || "buyer";
   const updateFields: Record<string, unknown> = {
     updatedAt: new Date(),
   };
 
-  if (input.name !== undefined) updateFields.name = input.name;
-
-  if (input.photo !== undefined) {
-    updateFields.photo = input.photo;
-    updateFields.image = input.photo;
+  if (input.name !== undefined) {
+    const name = trimmed(input.name);
+    if (name.length < 2 || name.length > 100) {
+      throw createServiceError("Name must be 2 to 100 characters", 400);
+    }
+    updateFields.name = name;
   }
 
   if (input.image !== undefined) {
-    updateFields.image = input.image;
-    updateFields.photo = input.image;
+    const image = trimmed(input.image);
+    if (image.length > 500) {
+      throw createServiceError("Profile photo URL is too long", 400);
+    }
+    if (image && !isHttpsUrl(image)) {
+      throw createServiceError("Profile photo must be a valid https URL", 400);
+    }
+    updateFields.image = image;
+    updateFields.photo = image;
   }
 
-  if (input.phone !== undefined) updateFields.phone = input.phone;
-  if (input.bio !== undefined) updateFields.bio = input.bio;
+  if (input.phone !== undefined) {
+    const phone = trimmed(input.phone);
+    if (phone && !PHONE_PATTERN.test(phone)) {
+      throw createServiceError("Enter a valid phone number", 400);
+    }
+    if (phone.length > 20) {
+      throw createServiceError("Phone number is too long", 400);
+    }
+    updateFields.phone = phone;
+  }
+
+  if (input.bio !== undefined) {
+    const bio = trimmed(input.bio);
+    if (bio.length > 300) {
+      throw createServiceError("Bio must be at most 300 characters", 400);
+    }
+    updateFields.bio = bio;
+  }
+
+  if (role === "seller") {
+    if (input.storeName !== undefined) {
+      const storeName = trimmed(input.storeName);
+      if (storeName && (storeName.length < 3 || storeName.length > 60)) {
+        throw createServiceError("Store name must be 3 to 60 characters", 400);
+      }
+      updateFields.storeName = storeName;
+    }
+
+    if (input.contactEmail !== undefined) {
+      const contactEmail = trimmed(input.contactEmail);
+      if (contactEmail && !EMAIL_PATTERN.test(contactEmail)) {
+        throw createServiceError("Enter a valid contact email", 400);
+      }
+      if (contactEmail.length > 120) {
+        throw createServiceError("Contact email is too long", 400);
+      }
+      updateFields.contactEmail = contactEmail;
+    }
+
+    if (input.website !== undefined) {
+      const website = trimmed(input.website);
+      if (website && !isHttpUrl(website)) {
+        throw createServiceError("Website or social link must be a valid URL", 400);
+      }
+      if (website.length > 200) {
+        throw createServiceError("Website or social link is too long", 400);
+      }
+      updateFields.website = website;
+    }
+  }
+
+  if (Object.keys(updateFields).length === 1) {
+    return sanitizeUser(user);
+  }
 
   const collection = usersCollection();
 

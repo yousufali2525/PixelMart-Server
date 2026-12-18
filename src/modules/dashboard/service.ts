@@ -79,11 +79,31 @@ export const getBuyerStatsService = async (buyerId: string) => {
     .project({ orderId: 1, total: 1, createdAt: 1, "items.name": 1, "items.thumbnail": 1 })
     .toArray();
 
+  const monthlyPurchases = await orders
+    .aggregate([
+      { $match: { buyerId, ...PAID_MATCH, createdAt: { $gte: lastMonths(6) } } },
+      {
+        $group: {
+          _id: monthGroup,
+          purchases: { $sum: 1 },
+          spent: { $sum: "$total" },
+        },
+      },
+    ])
+    .toArray();
+
+  const charts = fillMonths(monthlyPurchases, 6, ["purchases", "spent"]).map((row) => ({
+    label: row.label,
+    purchases: row.purchases,
+    spent: row.spent,
+  }));
+
   return {
     totalPurchases: Number(totals?.totalPurchases ?? 0),
     totalSpent: round2(Number(totals?.totalSpent ?? 0)),
     downloadableProducts: Number(downloads?.count ?? 0),
     totalReviews,
+    charts,
     recentPurchases: recentPurchases.map((order) => ({
       id: String(order._id),
       orderId: order.orderId,
@@ -162,6 +182,27 @@ export const getSellerStatsService = async (sellerId: string) => {
     .project({ name: 1, thumbnail: 1, totalSales: 1, rating: 1, price: 1 })
     .toArray();
 
+  const monthlyCharts = await orders
+    .aggregate([
+      { $match: { ...PAID_MATCH, createdAt: { $gte: lastMonths(6) } } },
+      { $unwind: "$items" },
+      { $match: { "items.sellerId": sellerId } },
+      {
+        $group: {
+          _id: monthGroup,
+          sales: { $sum: "$items.finalPrice" },
+          earnings: { $sum: { $multiply: ["$items.finalPrice", 0.9] } },
+        },
+      },
+    ])
+    .toArray();
+
+  const charts = fillMonths(monthlyCharts, 6, ["sales", "earnings"]).map((row) => ({
+    label: row.label,
+    sales: row.sales,
+    earnings: row.earnings,
+  }));
+
   return {
     totalProducts,
     approvedProducts: counts.approved,
@@ -173,6 +214,7 @@ export const getSellerStatsService = async (sellerId: string) => {
     estimatedEarnings: round2(Number(totals?.earnings ?? 0)),
     averageRating: rating ? round2(Number(rating.average)) : 0,
     monthly: fillMonths(monthly, 6, ["sales", "earnings"]),
+    charts,
     bestSelling: bestSelling.map((product) => ({
       id: String(product._id),
       name: product.name,
@@ -253,6 +295,22 @@ export const getAdminStatsService = async () => {
     .project({ name: 1, totalSales: 1, rating: 1, sellerName: 1 })
     .toArray();
 
+  const charts = {
+    monthlySales: fillMonths(monthlySales, 6, ["orders", "revenue"]).map((row) => ({
+      label: row.label,
+      sales: row.orders,
+      revenue: row.revenue,
+    })),
+    userRegistrations: fillMonths(registrations, 6, ["users"]).map((row) => ({
+      label: row.label,
+      users: row.users,
+    })),
+    categoryDistribution: categoryDistribution.map((item) => ({
+      label: item.category ? String(item.category) : "Uncategorized",
+      products: Number(item.count ?? 0),
+    })),
+  };
+
   return {
     totalUsers,
     totalSellers: roles.seller,
@@ -266,6 +324,7 @@ export const getAdminStatsService = async () => {
     monthlySales: fillMonths(monthlySales, 6, ["orders", "revenue"]),
     userRegistrations: fillMonths(registrations, 6, ["users"]),
     categoryDistribution,
+    charts,
     topProducts: topProducts.map((product) => ({
       id: String(product._id),
       name: product.name,

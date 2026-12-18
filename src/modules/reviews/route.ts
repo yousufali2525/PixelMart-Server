@@ -25,6 +25,7 @@ router.delete("/:id", verifyBuyer, deleteReview);
 router.get("/seller", verifySeller, listSellerReviews);
 
 router.get("/admin/all", verifyAdmin, adminListReviews);
+router.delete("/admin/:id", verifyAdmin, adminRemoveReview);
 router.patch("/admin/:id/remove", verifyAdmin, adminRemoveReview);
 
 export default router;

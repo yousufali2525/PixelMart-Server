@@ -324,34 +324,138 @@ export const listSellerReviewsService = async (
 
 export const listAdminReviewsService = async (query: Record<string, unknown>) => {
   const { page, limit, skip } = getPaging(query);
-  const filter: Filter<Document> = {};
+  const collection = reviewsCollection();
+
+  const match: Document = {};
 
   const status = text(query.status);
-  if (status === "active" || status === "removed") filter.status = status;
+  if (status === "active" || status === "removed") match.status = status;
 
   const productId = text(query.productId);
-  if (productId && isId(productId)) filter.productId = new ObjectId(productId);
-
-  const search = text(query.search ?? query.q);
-  if (search) {
-    const regex = new RegExp(escapeRegex(search), "i");
-    filter.$or = [{ buyerName: regex }, { productName: regex }, { comment: regex }];
+  if (productId && isId(productId)) {
+    const objectId = new ObjectId(productId);
+    match.$or = [{ productId: objectId }, { productId }];
   }
 
-  const collection = reviewsCollection();
-  const [items, total, counts] = await Promise.all([
-    collection.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit).toArray(),
-    collection.countDocuments(filter),
+  const rating = toNumber(query.rating);
+  if (rating !== undefined && Number.isInteger(rating) && rating >= 1 && rating <= 5) {
+    match.rating = rating;
+  }
+
+  const search = text(query.search ?? query.q);
+  const regex = search ? new RegExp(escapeRegex(search), "i") : null;
+
+  const basePipeline: Document[] = [
+    { $match: match },
+    {
+      $lookup: {
+        from: "users",
+        let: { buyerId: "$buyerId" },
+        pipeline: [
+          {
+            $match: {
+              $expr: {
+                $or: [
+                  { $eq: ["$_id", "$$buyerId"] },
+                  { $eq: [{ $toString: "$_id" }, { $toString: "$$buyerId" }] },
+                ],
+              },
+            },
+          },
+          { $project: { name: 1 } },
+        ],
+        as: "reviewer",
+      },
+    },
+    {
+      $lookup: {
+        from: "products",
+        let: { productId: "$productId" },
+        pipeline: [
+          {
+            $match: {
+              $expr: {
+                $or: [
+                  { $eq: ["$_id", "$$productId"] },
+                  { $eq: [{ $toString: "$_id" }, { $toString: "$$productId" }] },
+                ],
+              },
+            },
+          },
+          { $project: { name: 1 } },
+        ],
+        as: "product",
+      },
+    },
+    {
+      $addFields: {
+        reviewerName: {
+          $ifNull: [
+            { $arrayElemAt: ["$reviewer.name", 0] },
+            { $ifNull: ["$buyerName", "Anonymous"] },
+          ],
+        },
+        productName: {
+          $ifNull: [
+            { $arrayElemAt: ["$product.name", 0] },
+            { $ifNull: ["$productName", "Deleted product"] },
+          ],
+        },
+      },
+    },
+    ...(regex
+      ? [
+          {
+            $match: {
+              $or: [
+                { reviewerName: regex },
+                { productName: regex },
+                { comment: regex },
+              ],
+            },
+          },
+        ]
+      : []),
+  ];
+
+  const [items, totalResult, counts] = await Promise.all([
+    collection
+      .aggregate([
+        ...basePipeline,
+        { $sort: { createdAt: -1, _id: -1 } },
+        { $skip: skip },
+        { $limit: limit },
+        {
+          $project: {
+            id: { $toString: "$_id" },
+            productId: { $toString: "$productId" },
+            buyerId: 1,
+            reviewerName: 1,
+            buyerName: 1,
+            productName: 1,
+            rating: 1,
+            comment: 1,
+            createdAt: 1,
+            updatedAt: 1,
+            status: { $ifNull: ["$status", "active"] },
+            removalReason: { $ifNull: ["$removalReason", ""] },
+            removedBy: { $ifNull: ["$removedBy", null] },
+          },
+        },
+      ])
+      .toArray(),
+    collection.aggregate([...basePipeline, { $count: "total" }]).toArray(),
     collection.aggregate([{ $group: { _id: "$status", count: { $sum: 1 } } }]).toArray(),
   ]);
 
+  const total = Number(totalResult[0]?.total ?? 0);
   const statusCounts: Record<string, number> = {};
   for (const item of counts) {
     statusCounts[String(item._id)] = Number(item.count);
   }
 
   return {
-    reviews: items.map((item) => sanitizeReview(item, { includePrivate: true })),
+    reviews: items,
     pagination: buildPagination(total, page, limit),
     statusCounts,
   };
@@ -363,8 +467,11 @@ export const removeReviewByAdminService = async (
   reason: unknown
 ) => {
   const removalReason = text(reason);
-  if (removalReason.length < 5) {
-    throw createServiceError("A removal reason (at least 5 characters) is required", 400);
+  if (!removalReason) {
+    throw createServiceError("A moderation reason is required", 400);
+  }
+  if (removalReason.length > 500) {
+    throw createServiceError("Moderation reason must be at most 500 characters", 400);
   }
 
   const review = await loadReview(id);
