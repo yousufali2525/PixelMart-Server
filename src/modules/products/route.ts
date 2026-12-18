@@ -9,6 +9,7 @@ import {
   adminListProducts,
   adminRejectProduct,
   archiveMyProduct,
+  compareProducts,
   createProduct,
   getCreators,
   getFeatured,
@@ -28,6 +29,8 @@ router.get("/featured", getFeatured);
 router.get("/trending", getTrending);
 router.get("/recent", getRecent);
 router.get("/creators", getCreators);
+
+router.post("/compare", compareProducts);
 
 router.post("/", verifySeller, uploadProductFile, createProduct);
 router.get("/seller/mine", verifySeller, listMyProducts);

@@ -3,6 +3,7 @@ import {
   approveProductService,
   archiveProductByAdminService,
   archiveSellerProductService,
+  compareProductsService,
   createProductService,
   deleteProductByAdminService,
   getAdminProductService,
@@ -61,6 +62,13 @@ export const getCreators = handle(async (_req, res) => {
 
 export const getProduct = handle(async (req, res) => {
   res.json({ success: true, data: await getPublicProductService(paramId(req)) });
+});
+
+export const compareProducts = handle(async (req, res) => {
+  res.json({
+    success: true,
+    data: await compareProductsService(body(req).productIds ?? body(req).ids),
+  });
 });
 
 export const createProduct = handle(async (req, res) => {

@@ -439,6 +439,40 @@ export const getPublicProductService = async (id: string) => {
   return findSanitized(product._id);
 };
 
+export const compareProductsService = async (input: unknown) => {
+  const ids = Array.from(
+    new Set(
+      (Array.isArray(input) ? input : [])
+        .map((value) => text(value))
+        .filter((value) => isId(value))
+    )
+  );
+
+  if (ids.length === 0) {
+    throw createServiceError("Provide at least one product ID", 400);
+  }
+  if (ids.length > 3) {
+    throw createServiceError("You can compare up to 3 products at a time", 400);
+  }
+
+  const products = await productsCollection()
+    .find({ _id: { $in: ids.map((id) => new ObjectId(id)) }, status: "approved" })
+    .toArray();
+
+  if (products.length === 0) {
+    throw createServiceError("No approved products were found", 404);
+  }
+
+  const byId = new Map(products.map((product) => [String(product._id), product]));
+
+  return {
+    products: ids.flatMap((id) => {
+      const product = byId.get(id);
+      return product ? [sanitizeProduct(product)] : [];
+    }),
+  };
+};
+
 export const createProductService = async (
   sellerId: string,
   input: Record<string, unknown>,
