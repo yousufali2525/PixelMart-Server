@@ -15,6 +15,7 @@ import productRoutes from "./modules/products/route";
 import reviewRoutes from "./modules/reviews/route";
 import sellerRoutes from "./modules/sellers/route";
 import userRoutes from "./modules/users/route";
+import wishlistRoutes from "./modules/wishlist/route";
 
 export const createApp = (): Application => {
   const clientUrl = process.env.CLIENT_URL;
@@ -43,6 +44,7 @@ export const createApp = (): Application => {
 
   app.use("/api/health", healthRoutes);
   app.use("/api/users", userRoutes);
+  app.use("/api/wishlist", wishlistRoutes);
   app.use("/api/categories", categoryRoutes);
   app.use("/api/products", productRoutes);
   app.use("/api/sellers", sellerRoutes);
