@@ -5,3 +5,6 @@ dist/
 !.env.example
 uploads/
 *.log
+opencode.json
+routes.txt
+server-files.txt
