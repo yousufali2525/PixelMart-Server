@@ -3,6 +3,12 @@ import path from "node:path";
 import { randomBytes } from "node:crypto";
 import { Document, Filter, ObjectId } from "mongodb";
 import { getDB } from "../../config/db";
+import {
+  calculateCouponDiscount,
+  claimCoupon,
+  releaseCoupon,
+  validateCouponForCheckout,
+} from "../coupons/service";
 
 type StripeLike = any;
 
@@ -114,7 +120,11 @@ const loadBuyerOrder = async (buyerId: string, id: string): Promise<Document> =>
   return order;
 };
 
-export const checkoutService = async (buyerId: string, productIds: unknown) => {
+export const checkoutService = async (
+  buyerId: string,
+  productIds: unknown,
+  couponInput: unknown = undefined
+) => {
   const ids = Array.from(
     new Set(
       (Array.isArray(productIds) ? productIds : [])
@@ -157,6 +167,11 @@ export const checkoutService = async (buyerId: string, productIds: unknown) => {
     throw createServiceError("User not found", 404);
   }
 
+  const couponCode = text(couponInput);
+  const coupon = couponCode
+    ? await validateCouponForCheckout(couponCode, buyerId)
+    : null;
+
   const items = products.map((product) => {
     const price = Number(product.price);
     const finalPrice =
@@ -180,6 +195,22 @@ export const checkoutService = async (buyerId: string, productIds: unknown) => {
   });
 
   const subtotal = round2(items.reduce((sum, item) => sum + item.price, 0));
+  const itemsTotal = round2(items.reduce((sum, item) => sum + item.finalPrice, 0));
+  const couponDiscount = coupon ? calculateCouponDiscount(coupon, itemsTotal) : 0;
+
+  if (couponDiscount > 0) {
+    let remaining = couponDiscount;
+    items.forEach((item, index) => {
+      const share = index === items.length - 1
+        ? remaining
+        : round2((couponDiscount * item.finalPrice) / itemsTotal);
+      remaining = round2(remaining - share);
+      item.finalPrice = round2(item.finalPrice - share);
+      item.commission = round2(item.finalPrice * COMMISSION_RATE);
+      item.sellerEarning = round2(item.finalPrice - item.commission);
+    });
+  }
+
   const total = round2(items.reduce((sum, item) => sum + item.finalPrice, 0));
   const now = new Date();
 
@@ -190,7 +221,16 @@ export const checkoutService = async (buyerId: string, productIds: unknown) => {
     buyerEmail: String(buyer.email ?? ""),
     items,
     subtotal,
-    discount: round2(subtotal - total),
+    discount: round2(subtotal - itemsTotal),
+    couponDiscount,
+    coupon: coupon
+      ? {
+          code: coupon.code,
+          type: coupon.type,
+          value: Number(coupon.value),
+          discount: couponDiscount,
+        }
+      : null,
     total,
     currency: CURRENCY,
     orderStatus: "pending",
@@ -209,6 +249,24 @@ export const checkoutService = async (buyerId: string, productIds: unknown) => {
   const inserted = await ordersCollection().insertOne(order);
   const mongoId = String(inserted.insertedId);
   const clientUrl = process.env.CLIENT_URL as string;
+
+  if (couponCode) {
+    try {
+      await claimCoupon(couponCode, buyerId);
+    } catch (error) {
+      await ordersCollection().updateOne(
+        { _id: inserted.insertedId },
+        {
+          $set: {
+            orderStatus: "failed",
+            "payment.status": "failed",
+            updatedAt: new Date(),
+          },
+        }
+      );
+      throw error;
+    }
+  }
 
   try {
     const session = await getStripe().checkout.sessions.create({
@@ -248,6 +306,9 @@ export const checkoutService = async (buyerId: string, productIds: unknown) => {
         },
       }
     );
+    if (couponCode) {
+      await releaseCoupon(couponCode, buyerId);
+    }
     throw createServiceError("Could not start the payment, please try again", 502);
   }
 };
@@ -300,7 +361,7 @@ const markOrderFailed = async (session: any): Promise<void> => {
   const orderId = text(session.metadata?.orderId);
   if (!isId(orderId)) return;
 
-  await ordersCollection().updateOne(
+  const result = await ordersCollection().updateOne(
     { _id: new ObjectId(orderId), "payment.status": "pending" },
     {
       $set: {
@@ -310,6 +371,13 @@ const markOrderFailed = async (session: any): Promise<void> => {
       },
     }
   );
+
+  if (result.modifiedCount === 1) {
+    const order = await ordersCollection().findOne({ _id: new ObjectId(orderId) });
+    if (order?.coupon?.code) {
+      await releaseCoupon(String(order.coupon.code), String(order.buyerId));
+    }
+  }
 };
 
 export const verifyPaymentService = async (buyerId: string, sessionId: unknown) => {
@@ -351,7 +419,7 @@ export const cancelOrderService = async (buyerId: string, id: string) => {
   }
 
   if (order.payment?.status === "pending") {
-    await ordersCollection().updateOne(
+    const result = await ordersCollection().updateOne(
       { _id: order._id, "payment.status": "pending" },
       {
         $set: {
@@ -361,6 +429,9 @@ export const cancelOrderService = async (buyerId: string, id: string) => {
         },
       }
     );
+    if (result.modifiedCount === 1 && order.coupon?.code) {
+      await releaseCoupon(String(order.coupon.code), buyerId);
+    }
   }
 
   return sanitizeOrder(await loadOrder(id));

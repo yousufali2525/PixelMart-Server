@@ -30,6 +30,8 @@ export const createIndexes = async (db: Db): Promise<void> => {
     db.collection("users").createIndex({ email: 1 }, { unique: true }),
     db.collection("users").createIndex({ role: 1, createdAt: -1 }),
     db.collection("users").createIndex({ status: 1, createdAt: -1 }),
+    db.collection("users").createIndex({ "coupons.code": 1 }, { sparse: true }),
+    db.collection("users").createIndex({ usedCoupons: 1 }, { sparse: true }),
 
     db.collection("sellerApplications").createIndex({ userId: 1 }, { unique: true }),
     db.collection("sellerApplications").createIndex({ status: 1, createdAt: -1 }),

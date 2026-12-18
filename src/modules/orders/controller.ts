@@ -29,7 +29,11 @@ const body = (req: Request): Record<string, unknown> =>
 const paramId = (req: Request): string => String(req.params.id);
 
 export const checkout = handle(async (req, res) => {
-  const data = await checkoutService(req.user!.id, body(req).productIds);
+  const data = await checkoutService(
+    req.user!.id,
+    body(req).productIds,
+    body(req).couponCode ?? body(req).coupon
+  );
   res.status(201).json({ success: true, data });
 });
 

@@ -3,6 +3,7 @@ import cors from "cors";
 import express, { Application } from "express";
 import { toNodeHandler } from "better-auth/node";
 import { getAuth } from "./config/auth";
+import couponRoutes from "./modules/coupons/route";
 import { errorHandler } from "./middlewares/errorHandler";
 import { notFoundHandler } from "./middlewares/notFound";
 import aiRoutes from "./modules/ai/route";
@@ -43,6 +44,7 @@ export const createApp = (): Application => {
   app.use(cookieParser());
 
   app.use("/api/health", healthRoutes);
+  app.use("/api/coupons", couponRoutes);
   app.use("/api/users", userRoutes);
   app.use("/api/wishlist", wishlistRoutes);
   app.use("/api/categories", categoryRoutes);
