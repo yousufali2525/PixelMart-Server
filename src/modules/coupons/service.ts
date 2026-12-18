@@ -180,19 +180,20 @@ export const disableCouponService = async (
     throw createServiceError("Coupon not found", 404);
   }
 
+  const disabledAt = new Date();
   await usersCollection().updateOne(
     { _id: owner.admin._id },
     {
       $set: {
         "coupons.$[coupon].active": false,
-        "coupons.$[coupon].disabledAt": new Date(),
-        updatedAt: new Date(),
+        "coupons.$[coupon].disabledAt": disabledAt,
+        updatedAt: disabledAt,
       },
     },
     { arrayFilters: [{ "coupon.code": normalizedCode }] }
   );
 
-  return sanitizeCoupon({ ...owner.coupon, active: false });
+  return sanitizeCoupon({ ...owner.coupon, active: false, disabledAt });
 };
 
 export const validateCouponForCheckout = async (
@@ -211,9 +212,6 @@ export const validateCouponForCheckout = async (
   if (new Date(owner.coupon.expiresAt).getTime() <= Date.now()) {
     throw createServiceError("Coupon has expired", 400);
   }
-  if (Number(owner.coupon.usedCount ?? 0) >= Number(owner.coupon.usageLimit)) {
-    throw createServiceError("Coupon usage limit has been reached", 400);
-  }
 
   const buyer = await findUserById(buyerId);
   if (!buyer) {
@@ -221,6 +219,9 @@ export const validateCouponForCheckout = async (
   }
   if (Array.isArray(buyer.usedCoupons) && (buyer.usedCoupons as unknown[]).includes(normalizedCode)) {
     throw createServiceError("You have already used this coupon", 400);
+  }
+  if (Number(owner.coupon.usedCount ?? 0) >= Number(owner.coupon.usageLimit)) {
+    throw createServiceError("Coupon usage limit has been reached", 400);
   }
 
   return owner.coupon;
