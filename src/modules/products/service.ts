@@ -440,19 +440,24 @@ export const getPublicProductService = async (id: string) => {
 };
 
 export const compareProductsService = async (input: unknown) => {
+  const submitted = Array.isArray(input) ? input : [];
+  if (submitted.length === 0) {
+    throw createServiceError("Provide at least one product ID", 400);
+  }
+  if (submitted.length > 3) {
+    throw createServiceError("You can compare up to 3 products at a time", 400);
+  }
+
   const ids = Array.from(
     new Set(
-      (Array.isArray(input) ? input : [])
+      submitted
         .map((value) => text(value))
         .filter((value) => isId(value))
     )
   );
 
   if (ids.length === 0) {
-    throw createServiceError("Provide at least one product ID", 400);
-  }
-  if (ids.length > 3) {
-    throw createServiceError("You can compare up to 3 products at a time", 400);
+    throw createServiceError("Provide at least one valid product ID", 400);
   }
 
   const products = await productsCollection()
