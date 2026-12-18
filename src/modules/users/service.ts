@@ -159,7 +159,7 @@ export const listUsersService = async (query: ListUsersQuery) => {
       total,
       page,
       limit,
-      pages: Math.ceil(total / limit) || 1,
+      totalPages: Math.ceil(total / limit) || 1,
     },
   };
 };
