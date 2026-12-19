@@ -1,8 +1,8 @@
-import fs from "node:fs";
-import path from "node:path";
+﻿import path from "node:path";
 import { randomUUID } from "node:crypto";
 import multer, { MulterError } from "multer";
 import { NextFunction, Request, Response } from "express";
+import { deleteFromStorage, uploadToStorage } from "./storage";
 
 const ALLOWED_EXTENSIONS = [
   ".zip",
@@ -24,19 +24,7 @@ const ALLOWED_EXTENSIONS = [
   ".key",
 ];
 
-const uploadRoot = (): string =>
-  path.resolve(process.cwd(), process.env.UPLOAD_DIR as string, "products");
-
-const storage = multer.diskStorage({
-  destination: (_req, _file, cb) => {
-    const dir = uploadRoot();
-    fs.mkdirSync(dir, { recursive: true });
-    cb(null, dir);
-  },
-  filename: (_req, file, cb) => {
-    cb(null, `${randomUUID()}${path.extname(file.originalname).toLowerCase()}`);
-  },
-});
+const storage = multer.memoryStorage();
 
 const maxFileSize = (): number => {
   const value = Number(process.env.MAX_FILE_SIZE);
@@ -66,6 +54,14 @@ const getUpload = () =>
     },
   });
 
+const saveToStorage = async (req: Request): Promise<void> => {
+  const file = req.file;
+  if (!file) return;
+  const key = `${randomUUID()}${path.extname(file.originalname).toLowerCase()}`;
+  await uploadToStorage(key, file.buffer, file.mimetype);
+  file.filename = key;
+};
+
 export const uploadProductFile = (
   req: Request,
   res: Response,
@@ -73,7 +69,9 @@ export const uploadProductFile = (
 ): void => {
   getUpload().single("file")(req, res, (err: unknown) => {
     if (!err) {
-      next();
+      saveToStorage(req)
+        .then(() => next())
+        .catch(next);
       return;
     }
     if (err instanceof MulterError) {
@@ -99,8 +97,5 @@ export const getProductUploadLimits = () => ({
 
 export const removeStoredFile = async (storageKey?: string): Promise<void> => {
   if (!storageKey) return;
-  const root = uploadRoot();
-  const target = path.resolve(root, storageKey);
-  if (!target.startsWith(root + path.sep)) return;
-  await fs.promises.unlink(target).catch(() => undefined);
+  await deleteFromStorage(storageKey);
 };

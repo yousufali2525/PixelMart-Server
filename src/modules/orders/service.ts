@@ -1,3 +1,4 @@
+﻿import { downloadStoredFileToTemp } from "../products/storage";
 import fs from "node:fs";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
@@ -563,9 +564,15 @@ export const getDownloadService = async (buyerId: string, productId: string) => 
     throw createServiceError("Product file is not available", 404);
   }
 
-  const root = uploadRoot();
-  const filePath = path.resolve(root, String(product.storageKey));
-  if (!filePath.startsWith(root + path.sep) || !fs.existsSync(filePath)) {
+  let filePath = await downloadStoredFileToTemp(String(product.storageKey));
+  if (!filePath) {
+    const root = uploadRoot();
+    const localPath = path.resolve(root, String(product.storageKey));
+    if (localPath.startsWith(root + path.sep) && fs.existsSync(localPath)) {
+      filePath = localPath;
+    }
+  }
+  if (!filePath) {
     throw createServiceError("Product file is not available", 404);
   }
 
