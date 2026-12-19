@@ -144,7 +144,12 @@ const resolveCategory = async (categoryId: string) => {
   const category = await getDB()
     .collection<Document>("categories")
     .findOne({ _id: new ObjectId(categoryId) } as Filter<Document>);
-  if (!category || category.isActive === false || category.status === "inactive") {
+  if (
+    !category ||
+    category.active === false ||
+    category.isActive === false ||
+    category.status === "inactive"
+  ) {
     throw createServiceError("Category not found or inactive", 400);
   }
   return {
