@@ -191,7 +191,7 @@ export const getSellerStatsService = async (sellerId: string) => {
         $group: {
           _id: monthGroup,
           sales: { $sum: "$items.finalPrice" },
-          earnings: { $sum: { $multiply: ["$items.finalPrice", 0.9] } },
+          earnings: { $sum: "$items.sellerEarning" },
         },
       },
     ])
