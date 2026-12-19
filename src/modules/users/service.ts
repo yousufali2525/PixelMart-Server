@@ -228,7 +228,7 @@ export const updateProfileService = async (
 
 export const listUsersService = async (query: ListUsersQuery) => {
   const page = Math.max(1, Number(query.page) || 1);
-  const limit = Math.min(100, Math.max(1, Number(query.limit) || 10));
+  const limit = Math.min(100, Math.max(1, Number(query.limit) || 5));
   const skip = (page - 1) * limit;
 
   const filter: Filter<UserDocument> = {};
