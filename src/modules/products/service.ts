@@ -108,7 +108,7 @@ const isHttpUrl = (value: string): boolean => {
   }
 };
 
-const getPaging = (query: Record<string, unknown>, defaultLimit = 12): Paging => {
+const getPaging = (query: Record<string, unknown>, defaultLimit = 4): Paging => {
   const page = Math.max(1, Math.floor(toNumber(query.page) ?? 1));
   const limit = Math.min(50, Math.max(1, Math.floor(toNumber(query.limit) ?? defaultLimit)));
   return { page, limit, skip: (page - 1) * limit };
