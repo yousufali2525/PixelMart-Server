@@ -17,6 +17,7 @@ import {
   getProduct,
   getRecent,
   getTrending,
+  getUploadLimits,
   listMyProducts,
   listProducts,
   updateMyProduct,
@@ -33,6 +34,7 @@ router.get("/creators", getCreators);
 router.post("/compare", compareProducts);
 
 router.post("/", verifySeller, uploadProductFile, createProduct);
+router.get("/seller/limits", verifySeller, getUploadLimits);
 router.get("/seller/mine", verifySeller, listMyProducts);
 router.get("/seller/:id", verifySeller, getMyProduct);
 router.patch("/seller/:id", verifySeller, uploadProductFile, updateMyProduct);

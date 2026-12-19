@@ -19,7 +19,7 @@ import {
   rejectProductService,
   updateSellerProductService,
 } from "./service";
-import { removeStoredFile } from "./upload";
+import { removeStoredFile, getProductUploadLimits } from "./upload";
 
 const handle =
   (fn: (req: Request, res: Response) => Promise<void>): RequestHandler =>
@@ -83,6 +83,10 @@ export const createProduct = handle(async (req, res) => {
     await removeStoredFile(req.file?.filename);
     throw error;
   }
+});
+
+export const getUploadLimits = handle(async (_req, res) => {
+  res.json({ success: true, data: getProductUploadLimits() });
 });
 
 export const listMyProducts = handle(async (req, res) => {

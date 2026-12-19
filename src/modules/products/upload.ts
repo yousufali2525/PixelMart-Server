@@ -92,6 +92,11 @@ export const uploadProductFile = (
   });
 };
 
+export const getProductUploadLimits = () => ({
+  allowedExtensions: [...ALLOWED_EXTENSIONS],
+  maxFileSize: maxFileSize(),
+});
+
 export const removeStoredFile = async (storageKey?: string): Promise<void> => {
   if (!storageKey) return;
   const root = uploadRoot();
