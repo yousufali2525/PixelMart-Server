@@ -1,4 +1,7 @@
-﻿import { downloadStoredFileToTemp } from "../products/storage";
+﻿import {
+  downloadStoredFileToTemp,
+  isStoredFileAvailable,
+} from "../products/storage";
 import fs from "node:fs";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
@@ -67,7 +70,20 @@ const buildPagination = (total: number, page: number, limit: number) => ({
 });
 
 const uploadRoot = (): string =>
-  path.resolve(process.cwd(), process.env.UPLOAD_DIR as string, "products");
+  path.resolve(process.cwd(), process.env.UPLOAD_DIR || "uploads", "products");
+
+const localStoredFilePath = (storageKey: string): string | null => {
+  if (!storageKey) return null;
+  const root = uploadRoot();
+  const localPath = path.resolve(root, storageKey);
+  if (!localPath.startsWith(root + path.sep)) return null;
+  try {
+    const stat = fs.statSync(localPath);
+    return stat.isFile() && stat.size > 0 ? localPath : null;
+  } catch {
+    return null;
+  }
+};
 
 const generateOrderId = (): string =>
   `PM-${Date.now().toString(36).toUpperCase()}-${randomBytes(2)
@@ -529,7 +545,7 @@ export const getMyOrderService = async (buyerId: string, id: string) => {
 };
 
 export const listDownloadsService = async (buyerId: string) => {
-  return ordersCollection()
+  const rows = await ordersCollection()
     .aggregate([
       { $match: { buyerId, "payment.status": "paid" } },
       { $unwind: "$items" },
@@ -564,11 +580,22 @@ export const listDownloadsService = async (buyerId: string) => {
           fileType: "$product.fileType",
           fileSize: "$product.fileSize",
           updatedAt: "$product.updatedAt",
-          available: { $cond: [{ $ifNull: ["$product._id", false] }, true, false] },
+          storageKey: "$product.storageKey",
         },
       },
     ])
     .toArray();
+
+  return Promise.all(
+    rows.map(async (row) => {
+      const { storageKey, ...rest } = row as Document;
+      const key = typeof storageKey === "string" ? storageKey : "";
+      const available = key
+        ? (await isStoredFileAvailable(key)) || Boolean(localStoredFilePath(key))
+        : false;
+      return { ...rest, available };
+    })
+  );
 };
 
 export const getDownloadService = async (buyerId: string, productId: string) => {
@@ -590,13 +617,10 @@ export const getDownloadService = async (buyerId: string, productId: string) => 
     throw createServiceError("Product file is not available", 404);
   }
 
-  let filePath = await downloadStoredFileToTemp(String(product.storageKey));
+  const storageKey = String(product.storageKey);
+  let filePath = await downloadStoredFileToTemp(storageKey);
   if (!filePath) {
-    const root = uploadRoot();
-    const localPath = path.resolve(root, String(product.storageKey));
-    if (localPath.startsWith(root + path.sep) && fs.existsSync(localPath)) {
-      filePath = localPath;
-    }
+    filePath = localStoredFilePath(storageKey);
   }
   if (!filePath) {
     throw createServiceError("Product file is not available", 404);
