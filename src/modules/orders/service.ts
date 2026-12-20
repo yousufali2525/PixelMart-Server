@@ -275,6 +275,9 @@ export const checkoutService = async (
       customer_email: order.buyerEmail || undefined,
       client_reference_id: mongoId,
       metadata: { orderId: mongoId, buyerId },
+      payment_intent_data: {
+        metadata: { orderId: mongoId, buyerId },
+      },
       line_items: items.map((item) => ({
         quantity: 1,
         price_data: {
@@ -358,17 +361,38 @@ const markOrderPaid = async (session: any): Promise<Document> => {
   return loadOrder(orderId);
 };
 
-const markOrderFailed = async (session: any): Promise<void> => {
-  const orderId = text(session.metadata?.orderId);
+const markPaymentFailed = async (paymentIntent: any): Promise<void> => {
+  const orderId = text(paymentIntent.metadata?.orderId);
   if (!isId(orderId)) return;
 
-  const result = await ordersCollection().updateOne(
+  await ordersCollection().updateOne(
     { _id: new ObjectId(orderId), "payment.status": "pending" },
     {
       $set: {
         orderStatus: "failed",
         "payment.status": "failed",
         updatedAt: new Date(),
+      },
+    }
+  );
+};
+
+const markOrderFailed = async (session: any): Promise<void> => {
+  const orderId = text(session.metadata?.orderId);
+  if (!isId(orderId)) return;
+
+  const result = await ordersCollection().updateOne(
+    {
+      _id: new ObjectId(orderId),
+      "payment.status": { $in: ["pending", "failed"] },
+      couponReleased: { $ne: true },
+    },
+    {
+      $set: {
+        orderStatus: "failed",
+        "payment.status": "failed",
+        updatedAt: new Date(),
+        couponReleased: true,
       },
     }
   );
@@ -464,6 +488,8 @@ export const handleStripeWebhookService = async (
     event.type === "checkout.session.async_payment_succeeded"
   ) {
     await markOrderPaid(session);
+  } else if (event.type === "payment_intent.payment_failed") {
+    await markPaymentFailed(session);
   } else if (
     event.type === "checkout.session.expired" ||
     event.type === "checkout.session.async_payment_failed"
