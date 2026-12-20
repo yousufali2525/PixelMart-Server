@@ -3,13 +3,7 @@ import { mongodbAdapter } from "better-auth/adapters/mongodb";
 import { bearer, jwt } from "better-auth/plugins";
 import { getClient, getDB } from "./db";
 
-export type AuthInstance = ReturnType<typeof betterAuth>;
-
-let cachedAuth: AuthInstance | undefined;
-
-export const getAuth = (): AuthInstance => {
-  if (cachedAuth) return cachedAuth;
-
+const createAuthInstance = () => {
   const secret = process.env.BETTER_AUTH_SECRET;
   const baseURL = process.env.BETTER_AUTH_URL;
   const clientURL = process.env.CLIENT_URL;
@@ -22,7 +16,7 @@ export const getAuth = (): AuthInstance => {
   if (!googleClientId) throw new Error("GOOGLE_CLIENT_ID is not set");
   if (!googleClientSecret) throw new Error("GOOGLE_CLIENT_SECRET is not set");
 
-  const instance = betterAuth({
+  return betterAuth({
     secret,
     baseURL,
 
@@ -76,10 +70,18 @@ export const getAuth = (): AuthInstance => {
         validateSchema: false,
       },
     },
-  }) as unknown as AuthInstance;
+  });
+};
 
-  cachedAuth = instance;
-  return instance;
+export type AuthInstance = ReturnType<typeof createAuthInstance>;
+
+let cachedAuth: AuthInstance | undefined;
+
+export const getAuth = (): AuthInstance => {
+  if (cachedAuth) return cachedAuth;
+
+  cachedAuth = createAuthInstance();
+  return cachedAuth;
 };
 
 export const auth = new Proxy({} as AuthInstance, {

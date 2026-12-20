@@ -8,7 +8,8 @@
     "build": "tsc",
     "start": "node dist/server.js",
     "seed:categories": "tsx scripts/seedCategories.ts",
-    "test": "echo \"No tests configured yet\""
+    "migrate:indexes": "tsx scripts/migrateIndexes.ts",
+    "test": "tsx --test tests/jwt-auth.test.ts"
   },
   "keywords": [
     "pixelmart",

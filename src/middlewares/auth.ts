@@ -1,7 +1,7 @@
 ﻿import { fromNodeHeaders } from "better-auth/node";
 import { NextFunction, Request, RequestHandler, Response } from "express";
 import { Document, Filter, ObjectId } from "mongodb";
-import { auth } from "../config/auth";
+import { auth, AuthInstance } from "../config/auth";
 import { getDB } from "../config/db";
 
 export type Role = "admin" | "seller" | "buyer";
@@ -25,6 +25,16 @@ declare global {
 type AuthFailure = { ok: false; status: 401 | 403; message: string };
 type AuthResult = { ok: true; user: AuthenticatedUser } | AuthFailure;
 
+export interface JwtClaims {
+  sub?: unknown;
+}
+
+export interface AuthDependencies {
+  getSessionUserId: (req: Request) => Promise<string | null>;
+  verifyJwt: (token: string) => Promise<JwtClaims | null>;
+  findUser: (userId: string) => Promise<Document | null>;
+}
+
 const unauthorized = (message = "Authentication required"): AuthResult => ({
   ok: false,
   status: 401,
@@ -37,9 +47,12 @@ const forbidden = (message: string): AuthResult => ({
   message,
 });
 
-const getSessionUserId = async (req: Request): Promise<string | null> => {
+export const getSessionUserId = async (
+  req: Request,
+  authInstance: AuthInstance = auth
+): Promise<string | null> => {
   try {
-    const session = (await auth.api.getSession({
+    const session = (await authInstance.api.getSession({
       headers: fromNodeHeaders(req.headers ?? {}),
       query: { disableCookieCache: true },
     })) as {
@@ -56,6 +69,32 @@ const getSessionUserId = async (req: Request): Promise<string | null> => {
   } catch {
     return null;
   }
+};
+
+export const verifyJwtToken = async (
+  token: string,
+  authInstance: AuthInstance = auth
+): Promise<JwtClaims | null> => {
+  if (!token) return null;
+
+  try {
+    const result = await authInstance.api.verifyJWT({
+      body: { token },
+    });
+    const payload = result?.payload;
+    return payload ? { sub: payload.sub } : null;
+  } catch {
+    return null;
+  }
+};
+
+const getBearerToken = (req: Request): string | null => {
+  const header = req.headers?.authorization;
+  const value = Array.isArray(header) ? header[0] : header;
+  if (typeof value !== "string") return null;
+
+  const match = /^Bearer\s+(\S+)$/i.exec(value.trim());
+  return match?.[1] ?? null;
 };
 
 const findUser = async (userId: string): Promise<Document | null> => {
@@ -84,21 +123,21 @@ const toRole = (value: unknown): Role | null =>
     ? (value as Role)
     : null;
 
-const authenticate = async (req: Request): Promise<AuthResult> => {
-  const userId = await getSessionUserId(req);
-  if (!userId) return unauthorized("Invalid or expired session");
+const resolveUserId = async (
+  req: Request,
+  dependencies: AuthDependencies
+): Promise<string | null> => {
+  const sessionUserId = await dependencies.getSessionUserId(req);
+  if (sessionUserId) return sessionUserId;
 
-  const user = await findUser(userId);
-  if (!user) return unauthorized("Invalid or expired session");
-  if (isBlocked(user)) return forbidden("Account is blocked");
+  const token = getBearerToken(req);
+  if (!token) return null;
 
-  const role = toRole(user["role"]);
-  if (!role) return forbidden("Insufficient permissions");
+  const claims = await dependencies.verifyJwt(token);
+  if (!claims || typeof claims.sub !== "string") return null;
 
-  return {
-    ok: true,
-    user: { id: userId, role, status: "active" },
-  };
+  const userId = claims.sub.trim();
+  return userId.length > 0 ? userId : null;
 };
 
 const respond = (res: Response, result: AuthFailure): void => {
@@ -113,7 +152,8 @@ type AuthOutcome = { user?: AuthenticatedUser; handled: boolean };
 const runAuthentication = async (
   req: Request,
   res: Response,
-  next: NextFunction
+  next: NextFunction,
+  authenticate: (req: Request) => Promise<AuthResult>
 ): Promise<AuthOutcome> => {
   try {
     const result = await authenticate(req);
@@ -137,30 +177,65 @@ const attachUser = (req: Request, res: Response, user: AuthenticatedUser): void 
   }
 };
 
-export const verifyToken: RequestHandler = async (req, res, next) => {
-  const { user, handled } = await runAuthentication(req, res, next);
-  if (handled || !user || res.headersSent) return;
+export const createAuthMiddleware = (dependencies: AuthDependencies) => {
+  const authenticate = async (req: Request): Promise<AuthResult> => {
+    const userId = await resolveUserId(req, dependencies);
+    if (!userId) return unauthorized("Invalid or expired session");
 
-  attachUser(req, res, user);
-  next();
+    const user = await dependencies.findUser(userId);
+    if (!user) return unauthorized("Invalid or expired session");
+    if (isBlocked(user)) return forbidden("Account is blocked");
+
+    const role = toRole(user["role"]);
+    if (!role) return forbidden("Insufficient permissions");
+
+    return {
+      ok: true,
+      user: { id: userId, role, status: "active" },
+    };
+  };
+
+  const verifyToken: RequestHandler = async (req, res, next) => {
+    const { user, handled } = await runAuthentication(req, res, next, authenticate);
+    if (handled || !user || res.headersSent) return;
+
+    attachUser(req, res, user);
+    next();
+  };
+
+  const verifyRole = (required: Role): RequestHandler => async (req, res, next) => {
+    const { user, handled } = await runAuthentication(req, res, next, authenticate);
+    if (handled || !user || res.headersSent) return;
+
+    if (user.role !== required) {
+      res.status(403).json({
+        success: false,
+        message: "Insufficient permissions",
+      });
+      return;
+    }
+
+    attachUser(req, res, user);
+    next();
+  };
+
+  return {
+    verifyToken,
+    verifyAdmin: verifyRole("admin"),
+    verifySeller: verifyRole("seller"),
+    verifyBuyer: verifyRole("buyer"),
+  };
 };
 
-const verifyRole = (required: Role): RequestHandler => async (req, res, next) => {
-  const { user, handled } = await runAuthentication(req, res, next);
-  if (handled || !user || res.headersSent) return;
-
-  if (user.role !== required) {
-    res.status(403).json({
-      success: false,
-      message: "Insufficient permissions",
-    });
-    return;
-  }
-
-  attachUser(req, res, user);
-  next();
+const defaultDependencies: AuthDependencies = {
+  getSessionUserId: (req) => getSessionUserId(req),
+  verifyJwt: (token) => verifyJwtToken(token),
+  findUser,
 };
 
-export const verifyAdmin = verifyRole("admin");
-export const verifySeller = verifyRole("seller");
-export const verifyBuyer = verifyRole("buyer");
+const defaultAuthMiddleware = createAuthMiddleware(defaultDependencies);
+
+export const verifyToken = defaultAuthMiddleware.verifyToken;
+export const verifyAdmin = defaultAuthMiddleware.verifyAdmin;
+export const verifySeller = defaultAuthMiddleware.verifySeller;
+export const verifyBuyer = defaultAuthMiddleware.verifyBuyer;
