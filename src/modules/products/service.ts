@@ -329,6 +329,26 @@ export const listPublicProductsService = async (query: Record<string, unknown>) 
       { description: regex },
       { shortDescription: regex },
       { tags: regex },
+      {
+        $expr: {
+          $regexMatch: {
+            input: {
+              $reduce: {
+                input: { $cond: [{ $isArray: "$tags" }, "$tags", []] },
+                initialValue: "",
+                in: {
+                  $concat: [
+                    "$$value",
+                    { $toString: { $ifNull: ["$$this", ""] } },
+                  ],
+                },
+              },
+            },
+            regex: escapeRegex(search),
+            options: "i",
+          },
+        },
+      },
       { sellerName: regex },
       { categoryName: regex },
     ];
