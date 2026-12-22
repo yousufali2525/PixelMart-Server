@@ -23,13 +23,13 @@ This backend provides secure REST APIs with server-side authentication, role-bas
 - **JWT Authentication:** Verified JWT Bearer token authentication and Better Auth session authentication.
 - **Account Management:** Admins can manage user roles and block or unblock accounts.
 - **Product Management:** Sellers can create, update, archive, and manage their products.
-- **Product Moderation:** Admins can approve, reject, or manage products with moderation status and rejection reasons.
+- **Product Moderation:** Admins can approve, reject, archive, or delete products with moderation status and rejection reasons.
 - **Server-Side Search:** Search products by name, description, and tags.
 - **Filtering:** Filter products by category, price range, rating, and file type.
 - **Sorting:** Sort products by price, recent additions, and best-selling performance.
 - **Pagination:** List APIs provide pagination information, including total, page, limit, and totalPages.
 - **Stripe Payments:** Server-created Stripe Checkout sessions, payment verification, and webhook handling.
-- **Private File Storage:** Digital product files are stored privately using MongoDB GridFS.
+- **Private File Storage:** Digital product files are stored privately using Supabase Storage when configured, with MongoDB GridFS as the fallback.
 - **Secure Downloads:** Only eligible buyers with paid orders can download purchased products.
 - **Seller Applications:** Buyers can apply to become sellers. Admin approval grants Seller access.
 - **Seller Earnings:** Automatic 10% platform commission and 90% seller earnings on paid orders.
@@ -46,8 +46,8 @@ This backend provides secure REST APIs with server-side authentication, role-bas
 - Express.js 5
 - TypeScript
 - MongoDB
-- MongoDB GridFS
-- Mongoose
+- MongoDB Node.js Driver
+- MongoDB GridFS / Supabase Storage
 - Better Auth
 - JWT
 - Stripe
@@ -89,33 +89,41 @@ This backend provides secure REST APIs with server-side authentication, role-bas
 server/
 ├── scripts/
 │   ├── lib/
+│   │   └── zip.ts
 │   ├── migrateIndexes.ts
-│   └── seedCategories.ts
+│   ├── repairProductFiles.ts
+│   ├── seedCategories.ts
+│   ├── verifyDownloads.ts
+│   └── verifyHttpDownloads.ts
 ├── src/
 │   ├── config/
-│   ├── constants/
-│   ├── helpers/
-│   ├── interfaces/
+│   │   ├── auth.ts
+│   │   ├── createIndexes.ts
+│   │   ├── db.ts
+│   │   ├── env.ts
+│   │   └── seedAdmin.ts
 │   ├── middlewares/
+│   │   ├── auth.ts
+│   │   ├── errorHandler.ts
+│   │   ├── index.ts
+│   │   ├── notFound.ts
+│   │   ├── verifyAdmin.ts
+│   │   ├── verifyBuyer.ts
+│   │   ├── verifySeller.ts
+│   │   └── verifyToken.ts
 │   ├── modules/
 │   │   ├── ai/
-│   │   ├── auth/
 │   │   ├── categories/
 │   │   ├── coupons/
 │   │   ├── dashboard/
 │   │   ├── health/
 │   │   ├── orders/
-│   │   ├── payments/
 │   │   ├── products/
-│   │   ├── recommendations/
 │   │   ├── reviews/
 │   │   ├── sellers/
 │   │   ├── users/
 │   │   └── wishlist/
-│   ├── routes/
-│   ├── services/
-│   ├── types/
-│   ├── utils/
+│   ├── app.ts
 │   └── server.ts
 ├── tests/
 │   └── jwt-auth.test.ts
@@ -127,7 +135,7 @@ server/
 └── README.md
 ```
 
-The backend follows a modular architecture. Feature modules organize related API functionality, while shared configuration, middleware, routes, services, types, and utilities keep the application maintainable.
+The backend follows a modular architecture. Each feature module under `src/modules/` organizes its routes, controllers, services, and helpers. Shared configuration and authentication middleware live in `src/config/` and `src/middlewares/`.
 
 ## API Overview
 
@@ -188,7 +196,7 @@ List endpoints support relevant query parameters such as:
 3. The backend creates a Stripe Checkout session.
 4. Payment status is verified with Stripe before an order is marked as paid.
 5. Stripe webhooks confirm payment events.
-6. Purchased product files are stored privately using MongoDB GridFS.
+6. Purchased product files are stored privately using Supabase Storage when configured, with MongoDB GridFS as the fallback.
 7. Only eligible buyers with paid orders can download purchased files through protected backend endpoints.
 8. Private storage keys are not exposed through public product APIs.
 
@@ -256,12 +264,13 @@ AI_MODEL=your_gemini_model
 # Private File Upload
 UPLOAD_DIR=uploads
 MAX_FILE_SIZE=your_max_file_size
+GRIDFS_BUCKET=productFiles
 
 # Admin Account
 ADMIN_EMAIL=your_admin_email
 ADMIN_PASSWORD=your_secure_admin_password
 
-# Supabase (if required by configured integrations)
+# Supabase Storage (optional; when configured, files use Supabase Storage instead of GridFS)
 SUPABASE_URL=your_supabase_project_url
 SUPABASE_SERVICE_ROLE_KEY=your_supabase_service_role_key
 SUPABASE_BUCKET=your_supabase_bucket
@@ -273,7 +282,7 @@ SUPABASE_BUCKET=your_supabase_bucket
 - Configure production environment variables securely in the Render dashboard.
 - Use the correct production URLs and OAuth callback configuration when deploying.
 - Keep database credentials, authentication secrets, Stripe keys, and AI API keys private.
-- Private product downloads use MongoDB GridFS.
+- Private product downloads use Supabase Storage when configured, with MongoDB GridFS as the fallback.
 
 ### 4. Seed Categories
 
@@ -286,6 +295,8 @@ npm run seed:categories
 ```bash
 npm run dev
 ```
+
+On startup, the server validates required environment variables, creates the required MongoDB indexes, and seeds the admin account from `ADMIN_EMAIL` and `ADMIN_PASSWORD` if it does not already exist.
 
 The backend runs at:
 
@@ -333,17 +344,17 @@ The tests cover:
 
 ## Database Indexing
 
-MongoDB indexes are configured through the backend index configuration.
+MongoDB indexes are defined in `src/config/createIndexes.ts`. Required indexes are created automatically when the server starts (`src/server.ts`).
 
-The migration script ensures required indexes exist and removes selected obsolete indexes after checking their definitions.
+The optional migration script (`scripts/migrateIndexes.ts`) ensures required indexes exist and removes selected obsolete non-unique indexes after checking their definitions.
 
-Run the migration manually when required:
+Run the obsolete-index cleanup manually when upgrading an existing database:
 
 ```bash
 npm run migrate:indexes
 ```
 
-The migration is not automatically executed by the normal server startup command.
+The obsolete-index cleanup is not automatically executed by the normal server startup command.
 
 ## Deployment
 
@@ -352,7 +363,7 @@ The migration is not automatically executed by the normal server startup command
 | Frontend | Vercel |
 | Backend API | Render |
 | Database | MongoDB Atlas |
-| Private File Storage | MongoDB GridFS |
+| Private File Storage | Supabase Storage (optional) with MongoDB GridFS fallback |
 | Payment Gateway | Stripe |
 | AI Recommendations | Google Gemini |
 
